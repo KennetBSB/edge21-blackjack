@@ -2,7 +2,7 @@
 
 A single-file, offline-friendly web app that helps online blackjack players make correct decisions and — more importantly — **play with discipline so they don't lose their whole bankroll.**
 
-**Live app:** https://kennetrajan.github.io/edge21-blackjack/
+**Live app:** https://kennetbsb.github.io/edge21-blackjack/
 
 > Educational tool for strategy practice and bankroll discipline. It does not place bets or connect to any casino. Gamble responsibly.
 

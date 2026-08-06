@@ -5,3 +5,4 @@ node_modules/
 .vscode/
 .idea/
 _bj_preview_tmp.html
+.claude/

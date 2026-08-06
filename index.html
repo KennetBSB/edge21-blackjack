@@ -361,9 +361,10 @@
   .surbox{display:none; margin-top:10px; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:var(--panel)}
   .surbox.open{display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap}
   .surbox .field{flex:1; min-width:130px}
-  .insline{margin-top:10px; font-family:var(--sans); font-size:12.5px; font-weight:700; padding:8px 12px; border-radius:999px; display:none}
-  .insline.take{display:inline-block; background:rgba(213,243,107,.16); color:var(--jade); border:1px solid var(--jade-dim)}
-  .insline.no{display:inline-block; background:rgba(140,150,143,.10); color:var(--muted); border:1px solid var(--line)}
+  .insline{margin-top:12px; font-family:var(--sans); font-size:12.5px; font-weight:600; padding:11px 14px; border-radius:14px; display:none; line-height:1.5}
+  .insline b{font-size:14px; letter-spacing:.4px; display:block; margin-bottom:3px}
+  .insline.take{display:block; background:rgba(213,243,107,.16); color:var(--jade); border:1px solid var(--jade-dim); animation:raisePulse 1.6s ease-in-out infinite}
+  .insline.no{display:block; background:rgba(140,150,143,.10); color:var(--muted); border:1px dashed var(--line)}
 
   /* ===== CASINO NIGHT (dark) ===== */
   :root[data-theme="dark"]{
@@ -477,6 +478,14 @@
   .bp-recbox .k{font-family:var(--sans); font-size:10px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--muted)}
   .bp-recbox .v{font-family:var(--sans); font-weight:800; font-size:22px; color:var(--jade); font-variant-numeric:tabular-nums; margin-left:auto}
   .bp-recbox .h{font-family:var(--sans); font-size:10px; color:var(--faint)}
+  .sbtag{display:block; font-size:9.5px; font-weight:800; letter-spacing:.6px; text-transform:uppercase; margin-top:2px}
+  .sbalert{margin-top:12px; padding:10px 13px; border-radius:12px; font-family:var(--sans); font-size:11.5px; line-height:1.5;
+    border:1px dashed var(--line); background:rgba(140,150,143,.08); color:var(--muted)}
+  .sbalert b{display:block; font-size:12.5px; margin-bottom:2px; color:var(--muted)}
+  .sbalert.on{border:1px solid var(--jade-dim); background:rgba(213,243,107,.14); color:var(--jade); animation:raisePulse 1.8s ease-in-out infinite}
+  .sbalert.on b{color:var(--jade)}
+  .sbalert.thin{border-color:var(--goldd); background:rgba(227,197,110,.10); color:var(--gold)}
+  .sbalert.thin b{color:var(--gold)}
   .bp-max{font-family:var(--sans); font-size:11px; font-weight:600; color:var(--faint); margin-top:8px}
   .bp-max b{color:var(--gold)}
   .chipbtn:disabled{opacity:.35; cursor:not-allowed; transform:none !important}
@@ -732,6 +741,7 @@
         <div class="payeditor" id="payEditor" style="display:none"></div>
         <div class="sbhdr"><span>Bet</span><span class="pw">Win&nbsp;chance</span><span class="ev">Your edge</span></div>
         <div id="sbBody"></div>
+        <div class="sbalert" id="sbAlert"></div>
         <div class="legend" id="sbLegend"></div>
       </section>
     </div>
@@ -875,15 +885,29 @@
   function tallies(){ var t={mine:0,dealer:0,others:0}; for(var i=0;i<history.length;i++){ var s=history[i].src||"others"; if(t[s]===undefined)s="others"; t[s]++; } return t; }
 
   // ---- count display ----
-  function recBet(tc, bank){ var t=Math.round(tc), ramp=t<=1?1:t===2?2:t===3?3:t===4?5:t===5?6:8, cap=Math.max(1,Math.round(bank*0.25)); return Math.max(1,Math.min(ramp,cap)); }
+  // ---- bet sizing: count-driven ramp, hard-capped by bankroll (never risk the roll on one hand) ----
+  var RAMP=[{tc:1,u:2},{tc:2,u:3},{tc:3,u:4},{tc:4,u:6},{tc:5,u:8}];   // raise thresholds (true count → units)
+  function rampUnits(tc){ var u=1; for(var i=0;i<RAMP.length;i++){ if(tc>=RAMP[i].tc) u=RAMP[i].u; } return u; }
+  function betCap(bankUnits){ return Math.max(1, Math.floor(bankUnits/5)); }   // max 1/5 of bankroll on any hand
+  function recBet(tc, bank){ return Math.max(1, Math.min(rampUnits(tc), betCap(bank))); }
+  // what it takes to reach the next bet tier (null once capped or maxed)
+  function nextTier(tc, bankUnits){
+    var cur=recBet(tc,bankUnits), cap=betCap(bankUnits);
+    for(var i=0;i<RAMP.length;i++){ if(RAMP[i].tc>tc && RAMP[i].u>cur){ return {tc:RAMP[i].tc, u:Math.min(RAMP[i].u,cap), capped:RAMP[i].u>cap}; } }
+    return null;
+  }
   function renderCount(){
     var dl=decksLeft(), bank=bankNow();
     var sys=SYS[countSystem], sysRC=rcOf(countSystem), sysTC=sys.balanced?sysRC/dl:null;
     var dtc=decisionTC(), dtcR=Math.round(dtc);
-    var headline=sys.balanced?Math.round(sysTC):sysRC, big=document.getElementById("tcBig");
-    big.textContent=(headline>0?"+":"")+headline; big.style.color=headline>0?"var(--jade)":headline<0?"var(--red)":"var(--ink)";
+    // show the true count to 1 decimal — integer rounding made mild drift look like a stuck "-1"
+    var headline=sys.balanced?(Math.round(sysTC*10)/10):sysRC, big=document.getElementById("tcBig");
+    var hTxt=sys.balanced?((headline>0?"+":headline<0?"−":"")+Math.abs(headline).toFixed(1)):((headline>0?"+":"")+headline);
+    var neutral=sys.balanced?(Math.abs(headline)<0.5):(Math.abs(headline)<2);
+    big.textContent=hTxt;
+    big.style.color=neutral?"var(--ink)":headline>0?"var(--jade)":"var(--red)";
     if(headline!==prevTC){ reanim(big,"flash"); prevTC=headline; }
-    document.getElementById("tcMini").textContent=(headline>0?"+":"")+headline;
+    document.getElementById("tcMini").textContent=hTxt+(neutral?" · neutral":"");
     document.getElementById("tcLab").textContent=sys.balanced?("True · "+sys.name):("Running · "+sys.name);
     var sub2=document.getElementById("tcSub2");
     if(countSystem==="hilo"){ sub2.style.display="none"; }
@@ -897,18 +921,26 @@
     document.getElementById("neutralNote").style.display=(game==="inf")?"block":"none";
     var cm=document.getElementById("cutMark"); if(cm) cm.textContent=Math.round(TOTAL*0.5);
     var tc=dtc, tcR=dtcR, edge=(tc-1)*0.5, ed=document.getElementById("edge");
+    var tcTxt=(tc>0?"+":tc<0?"−":"")+Math.abs(tc).toFixed(1);
     ed.textContent="Edge ≈ "+(edge>=0?"+":"")+edge.toFixed(1)+"%"; ed.style.color=edge>0?"var(--jade)":edge<-0.2?"var(--red)":"var(--muted)";
-    var u=recBet(tc,bank), w=document.getElementById("wager"), amt=document.getElementById("wagerAmt"), note=document.getElementById("wagerNote");
+    var bankU=bank, u=recBet(tc,bankU), nt=nextTier(tc,bankU), cap=betCap(bankU);
+    var w=document.getElementById("wager"), amt=document.getElementById("wagerAmt"), note=document.getElementById("wagerNote");
     amt.innerHTML='<span class="chipdot"></span>'+u+"u";
+    var why;
+    if(u>1) why="<b style='color:var(--jade)'>Raise to "+u+" units</b> — true count "+hTxt+" is in your favour.";
+    else why="<b>Bet "+u+" unit</b> — flat betting; the count isn't positive enough to raise.";
+    if(nt) why+=" Next raise: <b>"+nt.u+"u at TC +"+nt.tc+"</b>.";
+    else if(u>=cap) why+=" <b>Bankroll cap reached</b> ("+cap+"u max = ⅕ of your roll).";
+    why+="<br><span style='color:var(--faint)'>Bankroll "+(+bankU.toFixed(1))+"u · max "+cap+"u/hand</span>";
     if(cutHit){ w.style.borderColor="var(--red)"; amt.style.color="var(--gold)"; note.innerHTML="<b style='color:var(--red)'>CUT CARD</b> — shoe ending; expect a reshuffle & reset."; }
-    else if(tcR<=0){ w.style.borderColor="var(--line)"; amt.style.color="var(--muted)"; note.innerHTML="<b>Place "+u+" unit"+(u>1?"s":"")+" this round.</b> No edge yet — table minimum."; }
-    else { w.style.borderColor="var(--jade-dim)"; amt.style.color="var(--jade)"; note.innerHTML="<b style='color:var(--jade)'>Bet "+u+" unit"+(u>1?"s":"")+" this round</b> — "+u+"× minimum (TC "+rsign(tcR)+")."; }
+    else if(u>1){ w.style.borderColor="var(--jade-dim)"; amt.style.color="var(--jade)"; note.innerHTML=why; }
+    else { w.style.borderColor="var(--line)"; amt.style.color="var(--muted)"; note.innerHTML=why; }
     if(u>prevBet){ reanim(w,"raise"); } prevBet=u;
     var pill=document.getElementById("insPill"), dot=pill.querySelector(".dot"), txt=document.getElementById("insTxt");
     if(dealerHand.length && dealerHand[0].r==="A"){
       if(strat==="basic"){ dot.style.background="var(--red)"; txt.innerHTML="Insurance: <b style='color:var(--red)'>NEVER</b> — basic strategy declines"; }
-      else if(tc>=3){ dot.style.background="var(--jade)"; txt.innerHTML="Insurance: <b style='color:var(--jade)'>TAKE</b> — TC "+rsign(tcR)+" ≥ +3"; }
-      else { dot.style.background="var(--red)"; txt.innerHTML="Insurance: <b style='color:var(--red)'>DECLINE</b> — TC below +3"; }
+      else if(tc>=3){ dot.style.background="var(--jade)"; txt.innerHTML="Insurance: <b style='color:var(--jade)'>TAKE</b> — TC "+tcTxt+" ≥ +3"; }
+      else { dot.style.background="var(--red)"; txt.innerHTML="Insurance: <b style='color:var(--red)'>DECLINE</b> — TC "+tcTxt+" is below +3"; }
     } else { dot.style.background="var(--faint)"; txt.textContent="Insurance: wait for a dealer Ace"; }
     document.getElementById("seen").textContent=seenCt;
     var tl=tallies();
@@ -1027,11 +1059,11 @@
       stripe.style.background="var(--faint)"; dd.style.display="none"; prevCall="";
       why.innerHTML='<span class="placeholder">Add the dealer’s up card and your first two cards to see the play.</span>';
       handNow.textContent="Add the dealer up card and your two cards.";
-      renderInsLine(null,0); return;
+      return;
     }
     var d=val(du), tc=decisionTC(), devTC=(strat==="adv")?tc:NaN;
     var ruleTxt="vs Dealer "+du+"  ·  Hi-Lo "+rsign(tc)+"  ·  "+(strat==="adv"?"I18":"Basic")+"  ·  "+(opt.h17?"H17":"S17")+(opt.surrender?" · surr":"");
-    renderInsLine(du,tc);
+
     if(myR.length>2){
       var ht=handTotal(myR), n=myR.length;
       var charlieTag = (opt.charlie && n>=5 && ht.t<=21) ? " <b style='color:var(--gold)'>· "+(n>=6?"6-CARD CHARLIE — auto-win!":"1 card from a 6-Card Charlie auto-win")+"</b>" : "";
@@ -1074,14 +1106,23 @@
   }
   function nearDouble(a,b,d,tc,h){ if(h.soft||val(a)===val(b))return null; var map={"11-11":1,"10-10":4,"10-11":4,"9-2":1,"9-7":3}, key=h.total+"-"+d;
     if(map.hasOwnProperty(key)&&tc<map[key]) return "Close: a DOUBLE if TC reaches +"+map[key]+" (now "+rsign(tc)+")."; return null; }
-  // insurance advice — shown in the suggestion card whenever the dealer shows an Ace
-  function renderInsLine(du,tc){
+  // insurance advice — fires the moment the dealer's up card is an Ace, before you act
+  function renderInsLine(){
     var el=document.getElementById("insLine"), row=document.getElementById("insRow");
-    if(du!=="A"){ el.className="insline"; el.textContent=""; if(row)row.classList.remove("hot"); return; }
+    var du=dealerHand.length?dealerHand[0].r:null, tc=decisionTC();
+    if(du!=="A"){ el.className="insline"; el.innerHTML=""; if(row)row.classList.remove("hot"); return; }
     if(row)row.classList.add("hot");
-    if(strat==="adv" && tc>=3){ el.className="insline take"; el.textContent="INSURANCE: TAKE — true count "+rsign(tc)+" ≥ +3, the shoe is rich in tens."; }
-    else if(strat==="adv"){ el.className="insline no"; el.textContent="INSURANCE: DECLINE — only take it at true count +3 or higher (now "+rsign(tc)+")."; }
-    else { el.className="insline no"; el.textContent="INSURANCE: NEVER — basic strategy never takes insurance."; }
+    var tcT=(tc>0?"+":tc<0?"−":"")+Math.abs(tc).toFixed(1);
+    if(strat==="adv" && tc>=3){
+      el.className="insline take";
+      el.innerHTML="<b>⛊ INSURANCE — TAKE IT</b><br>True count "+tcT+" is ≥ +3: the shoe is rich in tens, so the dealer is likely holding blackjack. Costs ½ your bet, pays 2:1.";
+    } else if(strat==="adv"){
+      el.className="insline no";
+      el.innerHTML="<b>⛊ INSURANCE — DECLINE</b><br>True count "+tcT+" is below +3, so insurance loses money here. Take it only at +3 or higher.";
+    } else {
+      el.className="insline no";
+      el.innerHTML="<b>⛊ INSURANCE — NEVER</b><br>Basic strategy always declines insurance. Switch to Advanced (I18) to play the +3 deviation.";
+    }
   }
 
   // ================= POST-SPLIT (multi-card) =================
@@ -1092,7 +1133,9 @@
     panel.style.display="block";
     var splitRank=myHand[0].r, isAce=(splitRank==="A");
     document.getElementById("shA").textContent=splitRank; document.getElementById("shB").textContent=splitRank;
-    document.getElementById("splitNote").textContent=isAce?"— log every card drawn (note: most tables give split Aces only ONE card).":"— add the cards drawn to each hand until it stands or busts.";
+    document.getElementById("splitNote").textContent=(game==="inf")
+      ? (isAce?"— Infinite BJ: one split only (no re-splitting); split Aces get ONE card each.":"— Infinite BJ: one split only — you cannot re-split. Add the cards drawn to each hand.")
+      : (isAce?"— log every card drawn (note: most tables give split Aces only ONE card).":"— add the cards drawn to each hand until it stands or busts.");
     renderSplitHand(splitRank, splitA, "actA"); renderSplitHand(splitRank, splitB, "actB");
   }
   function renderSplitHand(splitRank, arr, actId){
@@ -1101,11 +1144,17 @@
     var cards=[splitRank].concat(ranks(arr)), ht=handTotal(cards);
     if(splitRank==="A" && arr.length===1 && ht.t<=21){ el.innerHTML='<b style="color:var(--blue)">STAND</b> · '+cards.join("+")+" = "+(ht.soft?"soft ":"")+ht.t+" (standard rule: one card per split Ace)"; return; }
     if(ht.t>21){ el.innerHTML='<b style="color:var(--red)">BUST</b> · '+cards.join("+")+" = "+ht.t; return; }
-    var act;
+    var act, note="";
     if(cards.length===2){ var bb=basic(splitRank, arr[0].r, d); act=(bb==="P")?"P":bb; }
     else { act=multiCardAction(ht.t,ht.soft,d,(strat==="adv")?tc:NaN).a; }
+    // Infinite Blackjack allows ONE split only — never advise a re-split; play the total instead
+    if(act==="P" && game==="inf"){
+      act=multiCardAction(ht.t,ht.soft,d,(strat==="adv")?tc:NaN).a;
+      note=" <span style='color:var(--faint)'>(no re-split in Infinite BJ — play the total)</span>";
+    }
+    if(act==="SUR" && !opt.surrender) act=multiCardAction(ht.t,ht.soft,d,(strat==="adv")?tc:NaN).a;
     var label=act==="P"?"RE-SPLIT":LABEL[act];
-    el.innerHTML='<b style="color:'+COLOR[act]+'">'+label+'</b> · '+cards.join("+")+" = "+(ht.soft?"soft ":"")+ht.t;
+    el.innerHTML='<b style="color:'+COLOR[act]+'">'+label+'</b> · '+cards.join("+")+" = "+(ht.soft?"soft ":"")+ht.t+note;
   }
 
   // ================= OUTCOME + SIDE-BET HITS =================
@@ -1228,9 +1277,32 @@
       {nm:"Hot 3",sub:"19→"+P.hot3.t19+" · 20→"+P.hot3.t20+" · 21→"+P.hot3.t21+" · s21→"+P.hot3.s21+" · 777→"+P.hot3.s777,w:wh/N,ev:eh/N},
       {nm:"Bust It",sub:"busts"+(upRank?(" (up "+upRank+")"):"")+" · 3c "+P.bust[3]+" · 4c "+P.bust[4]+" · 5c "+P.bust[5]+" · 6c "+P.bust[6]+" · 7c "+P.bust[7]+" · 8c+ "+P.bust[8],w:wb/N,ev:eb/N}];
     var body=document.getElementById("sbBody"); body.innerHTML="";
-    data.forEach(function(d){ var evc=d.ev>0?"var(--jade)":d.ev<-0.05?"var(--red)":"var(--muted)",row=document.createElement("div"); row.className="sb";
-      row.innerHTML='<div class="nm">'+d.nm+'<small>'+d.sub+'</small></div><div class="pw">'+pct(d.w)+'</div><div class="ev" style="color:'+evc+'">'+(d.ev>=0?"+":"")+(d.ev*100).toFixed(1)+'%</div>'; body.appendChild(row); });
-    document.getElementById("sbLegend").innerHTML="<b>Your edge</b> = expected return per unit (negative = house edge). ~"+(N/1000)+"k sims · paytables editable above.";
+    // side-bet stake: high variance, so keep it small — 1u only when clearly +EV, else ½u
+    var sbStake=Math.max(1, Math.min(Math.floor(betCap(bankNow())/2), 2)), best=null;
+    data.forEach(function(d){
+      var evc=d.ev>0?"var(--jade)":d.ev<-0.05?"var(--red)":"var(--muted)";
+      var tag,tc2;
+      if(d.ev>0.02){ tag="BET "+sbStake+"u"; tc2="var(--jade)"; if(!best||d.ev>best.ev) best=d; }
+      else if(d.ev>0){ tag="thin +EV"; tc2="var(--gold)"; if(!best||d.ev>best.ev) best=d; }
+      else { tag="skip"; tc2="var(--faint)"; }
+      var row=document.createElement("div"); row.className="sb";
+      row.innerHTML='<div class="nm">'+d.nm+'<small>'+d.sub+'</small></div><div class="pw">'+pct(d.w)+'</div>'+
+        '<div class="ev" style="color:'+evc+'">'+(d.ev>=0?"+":"")+(d.ev*100).toFixed(1)+'%'+
+        '<span class="sbtag" style="color:'+tc2+'">'+tag+'</span></div>';
+      body.appendChild(row);
+    });
+    var alertEl=document.getElementById("sbAlert");
+    if(best && best.ev>0.02){
+      alertEl.className="sbalert on";
+      alertEl.innerHTML="<b>◆ "+best.nm+" is +EV right now</b> — the remaining shoe favours it (+"+(best.ev*100).toFixed(1)+"% per unit). Worth "+sbStake+" unit"+(sbStake>1?"s":"")+" this round.";
+    } else if(best && best.ev>0){
+      alertEl.className="sbalert thin";
+      alertEl.innerHTML="<b>"+best.nm+" is barely +EV</b> (+"+(best.ev*100).toFixed(1)+"%). Edge is inside the noise — only worth a token bet.";
+    } else {
+      alertEl.className="sbalert";
+      alertEl.innerHTML="<b>No side bet is worth it right now</b> — every one carries a house edge in this shoe. Skip them and save the stake for a raised main bet.";
+    }
+    document.getElementById("sbLegend").innerHTML="<b>Your edge</b> = expected return per unit (negative = house edge). Side bets are high-variance: even when +EV, stake small. ~"+(N/1000)+"k sims · paytables editable above.";
     status.textContent="updated";
   }
   var sbTimer=null; function scheduleSideBets(){ document.getElementById("sbStatus").textContent="…"; if(sbTimer)clearTimeout(sbTimer); sbTimer=setTimeout(runSideBets,200); }
@@ -1636,7 +1708,7 @@
     viewIdx=shoeRounds.length;
     return true;
   }
-  function refreshAll(){ renderCount(); renderBet(); renderHands(); renderLocks(); decide(); renderSplit(); renderOutcome(); renderRounds(); renderPager(); renderSession(); scheduleSideBets(); saveState(); }
+  function refreshAll(){ renderCount(); renderBet(); renderHands(); renderLocks(); decide(); renderInsLine(); renderSplit(); renderOutcome(); renderRounds(); renderPager(); renderSession(); scheduleSideBets(); saveState(); }
 
   document.getElementById("persistNote").innerHTML = PERSIST ? "Everything auto-saves in this browser (bankroll continues across shoes)." : "Saving isn't available in this view — the session won't persist after refresh.";
   buildSelects(); loadState(); applyTheme(); applyVolIcon(); syncControls(); refreshAll();

@@ -8,10 +8,13 @@ A single-file, offline-friendly web app that helps online blackjack players make
 
 ## What it does
 
-- **Two games:** Infinite Blackjack (8 decks, S17, no surrender, no double-after-split, 6-Card Charlie, 50% cut card) and Standard Blackjack (configurable decks, S17/H17, surrender, DAS).
+- **Two games:** Infinite Blackjack (8 decks, S17, no surrender, no double-after-split, **no re-splitting**, 6-Card Charlie, 50% cut card) and Standard Blackjack (configurable decks, S17/H17, surrender, DAS, re-splits).
 - **Best-move advisor:** correct play for every hand — Hit / Stand / Double / Split / Surrender / Blackjack — for your two cards vs the dealer's up card, plus multi-card hands and per-hand split advice.
 - **Basic vs Advanced strategy:** switch between pure basic strategy and card-counting **deviations (the Illustrious 18)** plus the insurance deviation.
-- **Card counting:** Hi-Lo, KO, and Omega II. Running count, true count, decks remaining, penetration, and a Hi-Lo "decision count" that drives the advice.
+- **Card counting:** Hi-Lo, KO, and Omega II. Running count, **true count to one decimal** (with a "neutral" flag so mild drift doesn't read as a signal), decks remaining, penetration, and a Hi-Lo "decision count" that drives the advice.
+- **Bet sizing you can act on:** every round tells you how many units to bet, why, and **what true count triggers the next raise** — ramped by the count and hard-capped at ⅕ of your bankroll.
+- **Insurance prompt the moment the dealer shows an Ace** — before you act, as the table asks it — with a TAKE/DECLINE call based on the count.
+- **Side-bet guidance:** each side bet is labelled BET / thin +EV / skip with a suggested stake, plus an alert when one actually turns profitable.
 - **6-Card Charlie & insurance/surrender logging** with the correct payouts.
 - **Round-by-round tracking:** log your hand, the dealer's hand, and other players' cards; every card auto-counts. Review any past round.
 - **Bankroll discipline (the point of the app):**

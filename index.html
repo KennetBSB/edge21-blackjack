@@ -44,7 +44,9 @@
   .ss-inputs{display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--line)}
   .ss-inputs .field{width:130px}
   .ss-inputs .field.cur{width:70px}
-  .unitsderived{font-family:var(--sans); font-weight:700; font-size:12.5px; color:var(--jade); background:rgba(213,243,107,.35); border:1px solid var(--lime-deep); border-radius:999px; padding:9px 14px; white-space:nowrap}
+  .unitsderived{font-family:var(--sans); font-weight:600; font-size:12px; color:var(--jade); background:rgba(213,243,107,.35); border:1px solid var(--lime-deep); border-radius:999px; padding:9px 14px; white-space:nowrap; cursor:help}
+  .unitsderived.warn{color:var(--red); background:rgba(198,54,47,.12); border-color:var(--red)}
+  .unitsderived.ok{color:var(--gold); background:rgba(227,197,110,.14); border-color:var(--goldd)}
   .ss-inputs .endbtn{margin-left:auto}
   .ss-top{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; align-items:end}
   @media(max-width:760px){.ss-top{grid-template-columns:1fr 1fr}}
@@ -533,7 +535,7 @@
     <div class="opts">
       <div class="seg" id="seg-strat" role="group" aria-label="Strategy mode">
         <span class="cap">STRAT</span>
-        <button data-v="basic">Basic</button><button data-v="adv" aria-pressed="true">Advanced · I18</button>
+        <button data-v="basic" title="Basic strategy only — ignores the count and never takes insurance. Safest choice if you aren't tracking every card.">Basic</button><button data-v="adv" aria-pressed="true" title="Basic strategy PLUS the Illustrious 18 count deviations and the +3 insurance rule. Use this only when your count is accurate.">Advanced · I18</button>
       </div>
       <div class="seg" id="seg-game" role="group" aria-label="Game">
         <span class="cap">GAME</span>
@@ -541,7 +543,7 @@
       </div>
       <div class="seg" id="seg-sys" role="group" aria-label="Counting system">
         <span class="cap">COUNT</span>
-        <button data-v="hilo" aria-pressed="true">Hi-Lo</button><button data-v="ko">KO</button><button data-v="omega2">Omega II</button>
+        <button data-v="hilo" aria-pressed="true" title="Hi-Lo — recommended. The standard balanced count, and the one all of this app's deviations are calibrated to.">Hi-Lo ★</button><button data-v="ko" title="KO — unbalanced, no true-count division needed. Easier at the table, slightly less precise.">KO</button><button data-v="omega2" title="Omega II — level-2 count, more powerful but much harder to keep accurately.">Omega II</button>
       </div>
       <div class="seg" id="seg-decks" role="group" aria-label="Decks in shoe">
         <span class="cap">DECKS</span>
@@ -661,7 +663,7 @@
           <button class="mbtn lose" id="surBtn">Surr</button>
         </div>
         <div class="surbox" id="surBox">
-          <div class="field"><label>Money returned (<span class="curlab">₹</span>)</label><input id="surGet" type="number" min="0" step="1" value=""></div>
+          <div class="field"><label>Money returned (<span class="curlab">₹</span>) <span style="color:var(--faint)">— usually half your bet</span></label><input id="surGet" type="number" min="0" step="1" value=""></div>
           <button class="rec" id="surLog">Log surrender</button>
         </div>
       </div>
@@ -857,7 +859,7 @@
   function applyGame(g){
     game=g;
     if(g==="inf"){ opt.h17=false; opt.surrender=false; opt.das=false; opt.charlie=true; setDecks(8); }
-    else { opt.das=true; opt.charlie=false; }
+    else { opt.das=true; opt.charlie=false; opt.surrender=true; }   // most standard tables offer surrender
   }
 
   function val(r){ if(r==="A")return 11; if(r==="10"||r==="J"||r==="Q"||r==="K")return 10; return parseInt(r,10); }
@@ -1039,6 +1041,11 @@
     if(rks.length===2 && h.t===21){ el.textContent="21 · BJ"; el.className="tot"; return; }
     el.textContent=(h.soft?"soft ":"")+h.t+(h.t>21?" · bust":"");
     el.className="tot"+(h.t>21?" bust":"");
+  }
+  function renderSurrAvail(){
+    var b=document.getElementById("surBtn"); if(!b) return;
+    b.style.display=opt.surrender?"":"none";
+    if(!opt.surrender){ document.getElementById("surBox").classList.remove("open"); }
   }
   function renderLocks(){
     renderTot("dlrTot",ranks(dealerHand));
@@ -1631,8 +1638,16 @@
     deriveUnits(); renderMoneyLabels(); renderSession(); renderCount(); renderBet(); saveState();
   }
   function renderMoneyLabels(){
-    var d=document.getElementById("unitsDerived");
-    d.textContent="= "+(startBank%1===0?startBank:startBank.toFixed(1))+" units to play with";
+    var d=document.getElementById("unitsDerived"), u=startBank, cap=betCap(u);
+    // bankroll health: how many units deep is the roll, and what spread does it support?
+    var verdict, cls;
+    if(u<20){ verdict="thin roll — high risk of ruin"; cls="warn"; }
+    else if(u<40){ verdict="playable, keep the spread small"; cls="ok"; }
+    else if(u<100){ verdict="healthy for a 1–"+cap+"u spread"; cls="good"; }
+    else { verdict="deep roll — comfortable"; cls="good"; }
+    d.className="unitsderived "+cls;
+    d.innerHTML="= <b>"+(u%1===0?u:u.toFixed(1))+" units</b> · "+verdict+" · max <b>"+cap+"u</b>/hand";
+    d.title="Your unit is the table minimum. At a neutral count you always bet 1 unit — a bigger bankroll raises your MAXIMUM bet (when the count turns positive), not your starting bet.";
     document.querySelectorAll(".curlab").forEach(function(cl){ cl.textContent=cur.trim(); });
   }
   ["inBank","inUnitVal","inTarget","inLoss"].forEach(function(id){ document.getElementById(id).addEventListener("input",onMoneyInput); });
@@ -1648,7 +1663,11 @@
   function applyRec(){ sfxChip(); setBet(Math.min(recBet(decisionTC(),bankNow()), maxBet()||0)); }
   recBoxEl.addEventListener("click",applyRec);
   recBoxEl.addEventListener("keydown",function(e){ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); applyRec(); } });
-  document.getElementById("surBtn").addEventListener("click",function(){ document.getElementById("surBox").classList.toggle("open"); });
+  document.getElementById("surBtn").addEventListener("click",function(){
+    var box=document.getElementById("surBox"), open=box.classList.toggle("open");
+    // prefill the standard surrender payout: half the bet back
+    if(open){ var g=document.getElementById("surGet"); if(!g.value) g.value=(curBet/2)*((unitVal>0)?unitVal:1); }
+  });
   document.getElementById("surLog").addEventListener("click",logSurrender);
   document.getElementById("lfReport").addEventListener("click",function(){ closeLimit(); openReport(); });
   document.getElementById("lfClose").addEventListener("click",closeLimit);
@@ -1708,7 +1727,7 @@
     viewIdx=shoeRounds.length;
     return true;
   }
-  function refreshAll(){ renderCount(); renderBet(); renderHands(); renderLocks(); decide(); renderInsLine(); renderSplit(); renderOutcome(); renderRounds(); renderPager(); renderSession(); scheduleSideBets(); saveState(); }
+  function refreshAll(){ renderCount(); renderBet(); renderHands(); renderLocks(); renderSurrAvail(); decide(); renderInsLine(); renderSplit(); renderOutcome(); renderRounds(); renderPager(); renderSession(); scheduleSideBets(); saveState(); }
 
   document.getElementById("persistNote").innerHTML = PERSIST ? "Everything auto-saves in this browser (bankroll continues across shoes)." : "Saving isn't available in this view — the session won't persist after refresh.";
   buildSelects(); loadState(); applyTheme(); applyVolIcon(); syncControls(); refreshAll();
